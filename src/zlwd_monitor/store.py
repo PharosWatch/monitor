@@ -1,0 +1,112 @@
+"""SQLite storage for probe results and uptime maths."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from contextlib import closing
+
+from .probe import ProbeResult
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS probes (
+    ts REAL NOT NULL,
+    target TEXT NOT NULL,
+    region TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    reachable INTEGER NOT NULL,
+    latency_ms REAL,
+    block_height INTEGER,
+    lag INTEGER,
+    chain TEXT,
+    version TEXT,
+    error TEXT,
+    consensus_branch TEXT,
+    upgrade_name TEXT,
+    upgrade_height INTEGER,
+    protocol_version TEXT,
+    node_subversion TEXT
+);
+CREATE INDEX IF NOT EXISTS probes_target_ts ON probes(target, ts);
+"""
+
+
+class Store:
+    def __init__(self, path: str):
+        self._path = path
+        self._lock = threading.Lock()
+        with closing(self._connect()) as db:
+            db.executescript(SCHEMA)
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(probes)")}
+            for col, typ in (
+                ("consensus_branch", "TEXT"),
+                ("upgrade_name", "TEXT"),
+                ("upgrade_height", "INTEGER"),
+                ("protocol_version", "TEXT"),
+                ("node_subversion", "TEXT"),
+            ):
+                if col not in existing:  # migrate databases created by version 0.1.0
+                    db.execute(f"ALTER TABLE probes ADD COLUMN {col} {typ}")
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self._path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def record(self, r: ProbeResult, ok: bool, lag: int | None) -> None:
+        with self._lock, closing(self._connect()) as db, db:
+            db.execute(
+                "INSERT INTO probes (ts, target, region, ok, reachable, latency_ms, block_height, lag, "
+                "chain, version, error, consensus_branch, upgrade_name, "
+                "upgrade_height, protocol_version, node_subversion) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    r.ts,
+                    r.target,
+                    r.region,
+                    int(ok),
+                    int(r.reachable),
+                    r.latency_ms,
+                    r.block_height,
+                    lag,
+                    r.chain,
+                    r.version,
+                    r.error,
+                    r.consensus_branch,
+                    r.upgrade_name,
+                    r.upgrade_height,
+                    r.protocol_version,
+                    r.node_subversion,
+                ),
+            )
+
+    def uptime(self, target: str, window_seconds: float, now: float | None = None) -> float | None:
+        """Fraction of probes in the window that were ok, or None if no data."""
+        since = (now if now is not None else time.time()) - window_seconds
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS good FROM probes WHERE target=? AND ts>=?",
+                (target, since),
+            ).fetchone()
+        return None if row["n"] == 0 else row["good"] / row["n"]
+
+    def latest(self, target: str) -> dict | None:
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT * FROM probes WHERE target=? ORDER BY ts DESC LIMIT 1", (target,)).fetchone()
+        return dict(row) if row else None
+
+    def p50_latency_ms(self, target: str, window_seconds: float, now: float | None = None) -> float | None:
+        since = (now if now is not None else time.time()) - window_seconds
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT latency_ms FROM probes WHERE target=? AND ts>=? AND latency_ms IS NOT NULL ORDER BY latency_ms",
+                (target, since),
+            ).fetchall()
+        if not rows:
+            return None
+        return rows[len(rows) // 2]["latency_ms"]
+
+    def prune(self, older_than_seconds: float) -> None:
+        with self._lock, closing(self._connect()) as db, db:
+            db.execute("DELETE FROM probes WHERE ts < ?", (time.time() - older_than_seconds,))

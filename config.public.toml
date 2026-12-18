@@ -1,0 +1,123 @@
+# Public endpoints seen on https://hosh.zec.rocks on 2026-12-18 (clearnet only; .onion skipped).
+# Region "unknown" means we did not verify it. Probes are read-only (GetLightdInfo, GetLatestBlock).
+# Be gentle: keep interval_seconds >= 60 against third-party servers and stop on request.
+interval_seconds = 60
+timeout_seconds = 8
+max_lag_blocks = 3
+db_path = "monitor.sqlite3"
+listen_host = "127.0.0.1"
+listen_port = 8080
+
+[[targets]]
+name = "zec-rocks"
+address = "zec.rocks:443"
+region = "global"
+tls = true
+
+[[targets]]
+name = "zec-rocks-na"
+address = "na.zec.rocks:443"
+region = "north-america"
+tls = true
+
+[[targets]]
+name = "zec-rocks-ap"
+address = "ap.zec.rocks:443"
+region = "asia-pacific"
+tls = true
+
+[[targets]]
+name = "zec-rocks-eu"
+address = "eu.zec.rocks:443"
+region = "europe"
+tls = true
+
+[[targets]]
+name = "zec-rocks-sa"
+address = "sa.zec.rocks:443"
+region = "south-america"
+tls = true
+
+[[targets]]
+name = "zero-zec-rocks"
+address = "zero.zec.rocks:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "zcashexplorer"
+address = "lwd.zcashexplorer.app:9067"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "stardust-us"
+address = "us.zec.stardust.rest:443"
+region = "north-america"
+tls = true
+
+[[targets]]
+name = "stardust-eu"
+address = "eu.zec.stardust.rest:443"
+region = "europe"
+tls = true
+
+[[targets]]
+name = "mysideoftheweb"
+address = "zcash.mysideoftheweb.com:9067"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "magpie-forel"
+address = "zazser.magpie-forel.ts.net:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "cakewallet"
+address = "zec-node.cakewallet.com:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "cipherscan"
+address = "lightwalletd.mainnet.cipherscan.app:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "ombie"
+address = "l.ombie.cash:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "rotko"
+address = "zcash.rotko.net:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "bunny-zec"
+address = "lwd.bunny-zec.xyz:443"
+region = "unknown"
+tls = true
+
+[[targets]]
+name = "z0n"
+address = "lwd.z0n.jp:443"
+region = "asia-pacific"
+tls = true
+
+[[targets]]
+name = "testnet-zec-rocks"
+address = "testnet.zec.rocks:443"
+region = "global"
+tls = true
+
+# End-of-support dates. Source: Zebra release notes as noted in earlier research; verify before relying on them.
+[[node_support]]
+name = "Zebra"
+version = "8.0.0"
+ends_after_height = 3777123

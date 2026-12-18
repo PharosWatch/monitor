@@ -1,0 +1,13 @@
+interval_seconds = 30
+timeout_seconds = 5
+max_lag_blocks = 3
+db_path = "monitor.sqlite3"
+listen_host = "127.0.0.1"
+listen_port = 8080
+
+# Replace with endpoints you run. tls = true for public TLS endpoints.
+[[targets]]
+name = "example-eu"
+address = "lightwalletd.example.org:443"
+region = "europe"
+tls = true
