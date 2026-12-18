@@ -1,22 +1,63 @@
 # monitor
 
-Probes Zcash light-wallet servers over gRPC on a schedule and serves what it finds.
+[![ci](https://github.com/PharosWatch/monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/PharosWatch/monitor/actions/workflows/ci.yml)
 
-- **Per server:** reachable, block height, lag behind the highest block on the same chain, latency, lightwalletd version, node software (`zcashdSubversion`), consensus branch, protocol version, uptime over 24 hours, 7 days and 30 days.
-- **Flags:** stuck chain (lag above `max_lag_blocks`), **old consensus branch** (differs from the majority on the same chain), **node near or past end of support** (from `[[node_support]]` in the config).
-- **Outputs:** HTML page `/`, JSON `/api/status`, Prometheus `/metrics`, `/healthz`.
-- **Read-only.** Calls `GetLightdInfo` and `GetLatestBlock` only.
+Probes Zcash light-wallet servers over gRPC on a schedule and reports which are healthy. Part of [PharosWatch](https://github.com/PharosWatch).
 
-## Run
+It only calls `GetLightdInfo` and `GetLatestBlock`.
+
+## What it reports
+
+- **State:** reachable, block height, blocks behind the highest server on the same chain, latency
+- **Software:** lightwalletd version, node version, consensus branch, protocol version
+- **Uptime:** over 24 hours, 7 days and 30 days
+- **Warnings:** stuck chain, minority consensus branch, node near or past end of support
+
+## Quick start
+
+Needs Python 3.11 or newer.
+
 ```sh
 make install
-.venv/bin/python -m zlwd_monitor --config config.public.toml   # 18 public endpoints
-# open http://127.0.0.1:8080  and  http://127.0.0.1:8080/api/status
-make test
+.venv/bin/python -m zlwd_monitor --config config.public.toml
 ```
-`config.public.toml` lists endpoints seen on hosh.zec.rocks on 2026-12-18. Keep `interval_seconds` at 60 or more for servers you do not run, and remove any server whose operator asks.
 
-## `/api/status` shape
-`{ summary: {total, up, down, old_branch, node_warnings}, generated_at, max_lag_blocks, endpoints: [{name, region, address, ok, last_checked, block_height, lag_blocks, latency_ms, chain, version, node_subversion, consensus_branch, upgrade_name, upgrade_height, protocol_version, branch_mismatch, node_warning, node_support_blocks_left, error, p50_latency_ms_24h, uptime: {24h, 7d, 30d}}] }`
+Open <http://127.0.0.1:8080>. For a single round printed as JSON, add `--once`.
 
-The protocol files in `proto/` come from github.com/zcash/lightwallet-protocol; regenerate stubs with `make proto`.
+## Configuration
+
+Copy `config.example.toml` and list your servers.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `interval_seconds` | 30 | Time between rounds |
+| `timeout_seconds` | 5 | Limit per call |
+| `max_lag_blocks` | 3 | Further behind than this counts as unhealthy |
+| `retention_days` | 35 | History kept |
+| `db_path` | `monitor.sqlite3` | SQLite file |
+| `listen_host`, `listen_port` | 127.0.0.1, 8080 | Where the status page listens |
+
+Each `[[targets]]` entry takes `name`, `address`, `region` and `tls`. Each `[[node_support]]` entry takes `name`, `version` and `ends_after_height`.
+
+Use an interval of 60 seconds or more for servers you do not run, and remove any server whose operator asks.
+
+## Endpoints
+
+| Path | Returns |
+|---|---|
+| `/` | HTML status page |
+| `/api/status` | JSON: `summary`, `generated_at`, `max_lag_blocks`, `endpoints` |
+| `/metrics` | Prometheus metrics |
+| `/healthz` | `ok` |
+
+## Development
+
+`make test`, `make lint`, `make format`. `make proto` regenerates the stubs from [zcash/lightwallet-protocol](https://github.com/zcash/lightwallet-protocol) files in `proto/`.
+
+## Limits
+
+One monitor sees the network from one place. The API has no history endpoint yet.
+
+## License
+
+MIT
