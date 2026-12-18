@@ -1,0 +1,10 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  ci:
+    uses: pharoswatch/.github/.github/workflows/python-ci.yml@main
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t monitor .

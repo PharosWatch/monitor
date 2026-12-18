@@ -1,0 +1,194 @@
+import json
+import threading
+import urllib.request
+
+import pytest
+
+from tests import fake_server
+from zlwd_monitor.config import Config, Target, load_config
+from zlwd_monitor.probe import probe
+from zlwd_monitor.runner import evaluate, run_round
+from zlwd_monitor.server import build_status, render_html, serve
+from zlwd_monitor.store import Store
+
+
+@pytest.fixture
+def servers():
+    started = []
+
+    def make(height, **kw):
+        s, addr = fake_server.start(height, **kw)
+        started.append(s)
+        return addr
+
+    yield make
+    for s in started:
+        s.stop(0)
+
+
+def test_probe_ok(servers):
+    addr = servers(1000)
+    r = probe(Target("a", addr, "eu", tls=False), timeout=3)
+    assert r.reachable and r.block_height == 1000 and r.chain == "main" and r.latency_ms > 0
+
+
+def test_probe_captures_upgrade_info(servers):
+    r = probe(Target("a", servers(1000), "eu", tls=False), timeout=3)
+    assert r.upgrade_name == "NU8"
+    assert r.upgrade_height == 3685000
+    assert r.consensus_branch == "4dec4df0"
+    assert r.protocol_version == "v0.4.0"
+    assert r.node_subversion == "/Zebra:8.0.1/"
+
+
+def test_probe_unreachable():
+    r = probe(Target("a", "127.0.0.1:1", "eu", tls=False), timeout=1)
+    assert not r.reachable and r.error
+
+
+def test_probe_backend_down(servers):
+    addr = servers(1000, fail=True)
+    r = probe(Target("a", addr, "eu", tls=False), timeout=3)
+    assert not r.reachable and "UNAVAILABLE" in r.error
+
+
+def test_lag_marks_endpoint_unhealthy(servers):
+    cfg = Config(
+        targets=[
+            Target("fresh", servers(1000), "eu", False),
+            Target("stale", servers(990), "asia", False),
+        ],
+        max_lag_blocks=3,
+        timeout_seconds=3,
+    )
+    res = {r.target: (ok, lag) for r, ok, lag in evaluate([probe(t, 3) for t in cfg.targets], 3)}
+    assert res["fresh"] == (True, 0)
+    assert res["stale"] == (False, 10)
+
+
+def test_all_unreachable_is_not_ok():
+    r = probe(Target("a", "127.0.0.1:1", "eu", False), timeout=1)
+    assert evaluate([r], 3)[0][1] is False
+
+
+def test_store_uptime_and_status(servers, tmp_path):
+    cfg = Config(
+        targets=[
+            Target("good", servers(500), "eu", False),
+            Target("dead", "127.0.0.1:1", "us", False),
+        ],
+        timeout_seconds=1,
+        db_path=str(tmp_path / "t.db"),
+    )
+    store = Store(cfg.db_path)
+    for _ in range(3):
+        run_round(cfg, store)
+    assert store.uptime("good", 3600) == 1.0
+    assert store.uptime("dead", 3600) == 0.0
+    assert store.uptime("missing", 3600) is None
+    status = build_status(cfg, store)
+    by = {e["name"]: e for e in status["endpoints"]}
+    assert by["good"]["ok"] is True and by["dead"]["ok"] is False
+    page = render_html(status)
+    assert "UP" in page and "DOWN" in page
+
+
+def test_http_api(servers, tmp_path):
+    cfg = Config(
+        targets=[Target("good", servers(7), "eu", False)],
+        db_path=str(tmp_path / "t.db"),
+        listen_port=0,
+        timeout_seconds=2,
+    )
+    store = Store(cfg.db_path)
+    run_round(cfg, store)
+    httpd = serve(cfg, store)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    data = json.load(urllib.request.urlopen(base + "/api/status"))
+    assert data["endpoints"][0]["block_height"] == 7
+    assert urllib.request.urlopen(base + "/healthz").read() == b"ok"
+    metrics = urllib.request.urlopen(base + "/metrics").read().decode()
+    assert 'zlwd_up{name="good",region="eu"} 1' in metrics
+    assert 'zlwd_block_height{name="good",region="eu"} 7' in metrics
+    assert b"<table>" in urllib.request.urlopen(base + "/").read()
+    httpd.shutdown()
+
+
+def test_config_validation(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text("")
+    with pytest.raises(ValueError):
+        load_config(p)
+    p.write_text('[[targets]]\nname="a"\naddress="x:1"\n[[targets]]\nname="a"\naddress="y:1"\n')
+    with pytest.raises(ValueError):
+        load_config(p)
+
+
+def test_chains_are_not_compared(servers):
+    main = probe(Target("m", servers(3_000_000), "eu", tls=False), timeout=3)
+    test = probe(Target("t", servers(4_000_000, chain="test"), "eu", tls=False), timeout=3)
+    out = {r.target: (ok, lag) for r, ok, lag in evaluate([main, test], 3)}
+    assert out[main.target] == (True, 0)
+    assert out[test.target] == (True, 0)
+
+
+def test_branch_mismatch_flagged():
+    from zlwd_monitor.server import _flag_branch_mismatch
+
+    eps = [
+        {"ok": True, "chain": "main", "consensus_branch": "aa"},
+        {"ok": True, "chain": "main", "consensus_branch": "aa"},
+        {"ok": True, "chain": "main", "consensus_branch": "bb"},
+    ]
+    _flag_branch_mismatch(eps)
+    assert [e["branch_mismatch"] for e in eps] == [False, False, True]
+
+
+def test_html_shows_height_and_old_branch():
+    status = {
+        "max_lag_blocks": 3,
+        "endpoints": [
+            {
+                "name": "a",
+                "region": "r",
+                "ok": True,
+                "block_height": 12345,
+                "lag_blocks": 0,
+                "latency_ms": 10.0,
+                "branch_mismatch": True,
+                "uptime": {"24h": 1.0, "7d": 1.0, "30d": 1.0},
+            },
+        ],
+    }
+    page = render_html(status)
+    assert "12345" in page and "old branch" in page
+
+
+def test_node_support_warning():
+    from zlwd_monitor.config import NodeSupport
+    from zlwd_monitor.server import _flag_node_support, _summary
+
+    cfg = Config(targets=[], node_support=[NodeSupport("Zebra", "8.0.0", 3_777_123)])
+    eps = [
+        {"chain": "main", "block_height": 3_687_000, "node_subversion": "/Zebra:8.0.0/", "ok": True},
+        {"chain": "main", "block_height": 3_687_000, "node_subversion": "/Zebra:8.0.1/", "ok": True},
+        {"chain": "test", "block_height": 4_000_000, "node_subversion": "/Zebra:8.0.0/", "ok": True},
+    ]
+    _flag_node_support(eps, cfg)
+    assert eps[0]["node_warning"] and "26 days" in eps[0]["node_warning"]
+    assert eps[1]["node_warning"] is None
+    assert eps[2]["node_warning"] is None  # testnet is not covered by mainnet dates
+    assert _summary(eps)["node_warnings"] == 1
+
+    late = [{"chain": "main", "block_height": 3_800_000, "node_subversion": "/Zebra:8.0.0/", "ok": True}]
+    _flag_node_support(late, cfg)
+    assert "past its support end" in late[0]["node_warning"]
+
+
+def test_node_support_loaded_from_config(tmp_path):
+    f = tmp_path / "c.toml"
+    f.write_text(
+        '[[targets]]\nname="a"\naddress="h:1"\n[[node_support]]\nname="Zebra"\nversion="8.0.0"\nends_after_height=3777123\n'
+    )
+    assert load_config(f).node_support[0].ends_after_height == 3777123
