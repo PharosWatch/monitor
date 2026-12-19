@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS probes (
     upgrade_name TEXT,
     upgrade_height INTEGER,
     protocol_version TEXT,
-    node_subversion TEXT
+    node_subversion TEXT,
+    reason TEXT
 );
 CREATE INDEX IF NOT EXISTS probes_target_ts ON probes(target, ts);
 """
@@ -45,8 +46,9 @@ class Store:
                 ("upgrade_height", "INTEGER"),
                 ("protocol_version", "TEXT"),
                 ("node_subversion", "TEXT"),
+                ("reason", "TEXT"),
             ):
-                if col not in existing:  # migrate databases created by version 0.1.0
+                if col not in existing:  # migrate older databases
                     db.execute(f"ALTER TABLE probes ADD COLUMN {col} {typ}")
 
     def _connect(self) -> sqlite3.Connection:
@@ -54,13 +56,13 @@ class Store:
         db.row_factory = sqlite3.Row
         return db
 
-    def record(self, r: ProbeResult, ok: bool, lag: int | None) -> None:
+    def record(self, r: ProbeResult, ok: bool, lag: int | None, reason: str | None = None) -> None:
         with self._lock, closing(self._connect()) as db, db:
             db.execute(
                 "INSERT INTO probes (ts, target, region, ok, reachable, latency_ms, block_height, lag, "
                 "chain, version, error, consensus_branch, upgrade_name, "
-                "upgrade_height, protocol_version, node_subversion) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "upgrade_height, protocol_version, node_subversion, reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     r.ts,
                     r.target,
@@ -78,6 +80,7 @@ class Store:
                     r.upgrade_height,
                     r.protocol_version,
                     r.node_subversion,
+                    reason,
                 ),
             )
 
