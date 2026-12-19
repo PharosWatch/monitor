@@ -6,8 +6,8 @@ import pytest
 
 from tests import fake_server
 from zlwd_monitor.config import Config, Target, load_config
-from zlwd_monitor.probe import probe
-from zlwd_monitor.runner import evaluate, run_round
+from zlwd_monitor.probe import ProbeResult, probe
+from zlwd_monitor.runner import evaluate, reason_code, run_round
 from zlwd_monitor.server import build_status, render_html, serve
 from zlwd_monitor.store import Store
 
@@ -192,3 +192,40 @@ def test_node_support_loaded_from_config(tmp_path):
         '[[targets]]\nname="a"\naddress="h:1"\n[[node_support]]\nname="Zebra"\nversion="8.0.0"\nends_after_height=3777123\n'
     )
     assert load_config(f).node_support[0].ends_after_height == 3777123
+
+
+def _result(name, height, reachable=True):
+    return ProbeResult(name, "eu", 0.0, reachable, block_height=height, chain="main" if reachable else None)
+
+
+def test_nonsense_height_does_not_make_others_stale():
+    out = evaluate([_result("a", 1000), _result("b", 1000), _result("liar", 5_000_000)], 3)
+    assert [reason_code(*row) for row in out] == ["ok", "ok", "height_implausible"]
+
+
+def test_stuck_majority_is_still_detected():
+    out = evaluate([_result("fresh", 3000), _result("s1", 700), _result("s2", 700)], 3)
+    assert [reason_code(*row) for row in out] == ["ok", "behind_tip", "behind_tip"]
+
+
+def test_monitor_outage_is_not_recorded(tmp_path):
+    cfg = Config(
+        targets=[Target(n, "127.0.0.1:1", "eu", False) for n in "abc"],
+        timeout_seconds=1,
+        db_path=str(tmp_path / "t.db"),
+    )
+    store = Store(cfg.db_path)
+    run_round(cfg, store)
+    assert store.uptime("a", 3600) is None
+
+
+def test_reason_is_in_status(servers, tmp_path):
+    cfg = Config(
+        targets=[Target("good", servers(500), "eu", False), Target("dead", "127.0.0.1:1", "us", False)],
+        timeout_seconds=1,
+        db_path=str(tmp_path / "t.db"),
+    )
+    store = Store(cfg.db_path)
+    run_round(cfg, store)
+    by = {e["name"]: e["reason"] for e in build_status(cfg, store)["endpoints"]}
+    assert by == {"good": "ok", "dead": "unreachable"}

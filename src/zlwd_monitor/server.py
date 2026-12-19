@@ -96,6 +96,7 @@ def build_status(config: Config, store: Store, now: float | None = None) -> dict
                 "protocol_version": last["protocol_version"] if last else None,
                 "node_subversion": last["node_subversion"] if last else None,
                 "error": last["error"] if last else None,
+                "reason": last["reason"] if last else None,
                 "p50_latency_ms_24h": store.p50_latency_ms(t.name, DAY, now),
                 "uptime": {k: store.uptime(t.name, v, now) for k, v in WINDOWS.items()},
             }

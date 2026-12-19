@@ -33,6 +33,7 @@ Copy `config.example.toml` and list your servers.
 | `interval_seconds` | 30 | Time between rounds |
 | `timeout_seconds` | 5 | Limit per call |
 | `max_lag_blocks` | 3 | Further behind than this counts as unhealthy |
+| `max_ahead_blocks` | 10000 | With 3 or more servers, a height this far above the median is ignored |
 | `retention_days` | 35 | History kept |
 | `db_path` | `monitor.sqlite3` | SQLite file |
 | `listen_host`, `listen_port` | 127.0.0.1, 8080 | Where the status page listens |
@@ -40,6 +41,12 @@ Copy `config.example.toml` and list your servers.
 Each `[[targets]]` entry takes `name`, `address`, `region` and `tls`. Each `[[node_support]]` entry takes `name`, `version` and `ends_after_height`.
 
 Use an interval of 60 seconds or more for servers you do not run, and remove any server whose operator asks.
+
+## Reason codes
+
+Each endpoint in `/api/status` has a `reason`: `ok`, `unreachable`, `behind_tip`, `height_implausible` or `no_height`.
+
+If there are 3 or more servers and none can be reached, the monitor assumes its own network is down and records nothing for that round.
 
 ## Endpoints
 

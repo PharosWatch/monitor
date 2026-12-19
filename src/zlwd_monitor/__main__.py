@@ -8,7 +8,7 @@ import threading
 import time
 
 from .config import load_config
-from .runner import run_round
+from .runner import reason_code, run_round
 from .server import serve
 from .store import Store
 
@@ -28,6 +28,7 @@ def main() -> None:
                 "target": r.target,
                 "region": r.region,
                 "ok": ok,
+                "reason": reason_code(r, ok, lag),
                 "lag": lag,
                 "height": r.block_height,
                 "latency_ms": r.latency_ms,
