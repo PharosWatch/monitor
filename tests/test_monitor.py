@@ -229,3 +229,18 @@ def test_reason_is_in_status(servers, tmp_path):
     run_round(cfg, store)
     by = {e["name"]: e["reason"] for e in build_status(cfg, store)["endpoints"]}
     assert by == {"good": "ok", "dead": "unreachable"}
+
+
+def test_history(servers, tmp_path):
+    from zlwd_monitor.server import build_history
+
+    cfg = Config(targets=[Target("good", servers(500), "eu", False)], db_path=str(tmp_path / "t.db"))
+    store = Store(cfg.db_path)
+    run_round(cfg, store)
+    run_round(cfg, store)
+    probes = build_history(cfg, store, "name=good&hours=1")["probes"]
+    assert len(probes) == 2 and probes[0]["ts"] <= probes[1]["ts"]
+    assert probes[0]["ok"] is True and probes[0]["reason"] == "ok"
+    assert build_history(cfg, store, "name=nobody") is None
+    assert build_history(cfg, store, "name=good&hours=abc") is None
+    assert build_history(cfg, store, "name=good&hours=nan") is None

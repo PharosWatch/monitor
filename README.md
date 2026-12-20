@@ -54,6 +54,7 @@ If there are 3 or more servers and none can be reached, the monitor assumes its 
 |---|---|
 | `/` | HTML status page |
 | `/api/status` | JSON: `summary`, `generated_at`, `max_lag_blocks`, `endpoints` |
+| `/api/history?name=X&hours=24` | JSON: every probe of one server in the window |
 | `/metrics` | Prometheus metrics |
 | `/healthz` | `ok` |
 

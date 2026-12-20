@@ -94,6 +94,16 @@ class Store:
             ).fetchone()
         return None if row["n"] == 0 else row["good"] / row["n"]
 
+    def history(self, target: str, window_seconds: float, now: float | None = None) -> list[dict]:
+        """Probes for one target in the window, oldest first."""
+        since = (now if now is not None else time.time()) - window_seconds
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT ts, ok, reason, lag, block_height, latency_ms FROM probes WHERE target=? AND ts>=? ORDER BY ts",
+                (target, since),
+            ).fetchall()
+        return [{**dict(row), "ok": bool(row["ok"])} for row in rows]
+
     def latest(self, target: str) -> dict | None:
         with closing(self._connect()) as db:
             row = db.execute("SELECT * FROM probes WHERE target=? ORDER BY ts DESC LIMIT 1", (target,)).fetchone()

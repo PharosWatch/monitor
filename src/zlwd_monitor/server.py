@@ -7,6 +7,7 @@ import json
 import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 from .config import Config
 from .store import Store
@@ -111,6 +112,20 @@ def build_status(config: Config, store: Store, now: float | None = None) -> dict
     }
 
 
+def build_history(config: Config, store: Store, query: str) -> dict | None:
+    """History for `name=X&hours=N`, or None if the name is unknown or hours is not a number."""
+    params = parse_qs(query)
+    name = params.get("name", [""])[0]
+    try:
+        hours = float(params.get("hours", ["24"])[0])
+    except ValueError:
+        return None
+    if name not in {t.name for t in config.targets} or not hours > 0:
+        return None
+    hours = min(hours, config.retention_days * 24)
+    return {"name": name, "hours": hours, "probes": store.history(name, hours * 3600)}
+
+
 def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{x * 100:.2f}%"
 
@@ -181,7 +196,14 @@ def render_metrics(status: dict) -> str:
 def make_handler(config: Config, store: Store):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            if self.path == "/api/status":
+            url = urlsplit(self.path)
+            if url.path == "/api/history":
+                history = build_history(config, store, url.query)
+                if history is None:
+                    self.send_error(404)
+                    return
+                body, ctype = json.dumps(history).encode(), "application/json"
+            elif self.path == "/api/status":
                 body, ctype = json.dumps(build_status(config, store)).encode(), "application/json"
             elif self.path in ("/", "/status"):
                 body, ctype = (
