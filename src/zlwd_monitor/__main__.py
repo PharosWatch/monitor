@@ -7,9 +7,10 @@ import json
 import threading
 import time
 
+from .alerts import dispatch
 from .config import load_config
 from .runner import reason_code, run_round
-from .server import serve
+from .server import build_status, serve
 from .store import Store
 
 
@@ -17,10 +18,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Zcash lightwalletd endpoint monitor")
     ap.add_argument("--config", required=True)
     ap.add_argument("--once", action="store_true", help="run one round, print JSON, exit")
+    ap.add_argument("--backup", metavar="FILE", help="copy the database to FILE, check it, exit")
     args = ap.parse_args()
 
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except ValueError as exc:
+        ap.error(str(exc))
     store = Store(config.db_path)
+
+    if args.backup:
+        print(f"{store.backup(args.backup)} probes copied to {args.backup}")
+        return
 
     if args.once:
         out = [
@@ -43,6 +52,8 @@ def main() -> None:
         while True:
             try:
                 run_round(config, store)
+                if config.alerts:
+                    dispatch(config, store, build_status(config, store)["endpoints"])
                 store.prune(config.retention_days * 86400)
             except Exception as exc:  # keep the loop alive
                 print(f"round failed: {exc}", flush=True)

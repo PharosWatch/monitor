@@ -5,7 +5,7 @@ import urllib.request
 import pytest
 
 from tests import fake_server
-from zlwd_monitor.config import Config, Target, load_config
+from zlwd_monitor.config import Alert, Config, Target, load_config
 from zlwd_monitor.probe import ProbeResult, probe
 from zlwd_monitor.runner import evaluate, reason_code, run_round
 from zlwd_monitor.server import build_status, render_html, serve
@@ -246,6 +246,36 @@ def test_history(servers, tmp_path):
     assert build_history(cfg, store, "name=good&hours=nan") is None
 
 
+def test_readiness_and_csv(servers, tmp_path):
+    from zlwd_monitor.server import build_history, history_csv, is_ready
+
+    cfg = Config(targets=[Target("good", servers(500), "eu", False)], db_path=str(tmp_path / "t.db"))
+    store = Store(cfg.db_path)
+    assert not is_ready(cfg, store)
+    run_round(cfg, store)
+    assert is_ready(cfg, store)
+    assert not is_ready(cfg, store, now=store.latest("good")["ts"] + 3600)
+    lines = history_csv(build_history(cfg, store, "name=good")).splitlines()
+    assert lines[0] == "ts,ok,reason,lag,block_height,latency_ms" and len(lines) == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not toml [",
+        'bogus=1\n[[targets]]\nname="a"\naddress="x:1"\n',
+        'interval_seconds=0\n[[targets]]\nname="a"\naddress="x:1"\n',
+    ],
+)
+def test_bad_config_is_a_value_error(tmp_path, text):
+    p = tmp_path / "c.toml"
+    p.write_text(text)
+    with pytest.raises(ValueError):
+        load_config(p)
+    with pytest.raises(ValueError):
+        load_config(tmp_path / "missing.toml")
+
+
 @pytest.mark.parametrize(
     ("blocks", "reason"),
     [("error", "blocks_unavailable"), ("truncated", "blocks_inconsistent"), ("unlinked", "blocks_inconsistent")],
@@ -260,3 +290,71 @@ def test_server_at_tip_that_cannot_serve_blocks_is_unhealthy(servers, blocks, re
 def test_block_check_can_be_turned_off(servers):
     r = probe(Target("a", servers(1000, blocks="error"), "eu", False), timeout=3, blocks=False)
     assert r.block_fault is None
+
+
+def test_alerts_fire_once_retry_and_recover(tmp_path):
+    from zlwd_monitor.alerts import dispatch
+
+    cfg = Config(
+        targets=[Target("a", "x:1")],
+        alerts=[Alert("ops", url="http://example.invalid", fail_after=3)],
+        db_path=str(tmp_path / "t.db"),
+    )
+    store = Store(cfg.db_path)
+    endpoints = [{"name": "a", "reason": "unreachable"}]
+    got = []
+
+    def deliver(alert, event):
+        got.append(event["event"])
+
+    def broken(alert, event):
+        raise OSError("down")
+
+    def record(ok, ts):
+        store.record(ProbeResult("a", "eu", ts, ok), ok, None)
+
+    record(False, 1)
+    record(False, 2)
+    assert dispatch(cfg, store, endpoints, deliver) == []
+    record(False, 3)
+    assert dispatch(cfg, store, endpoints, broken) == []
+    dispatch(cfg, store, endpoints, deliver)
+    record(False, 4)
+    dispatch(cfg, Store(cfg.db_path), endpoints, deliver)  # a restart does not resend
+    record(True, 5)
+    dispatch(cfg, store, endpoints, deliver)
+    assert got == ["outage", "recovered"]
+
+
+def test_webhook_is_delivered():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from zlwd_monitor.alerts import send
+
+    bodies = []
+
+    class Sink(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Sink)
+    threading.Thread(target=httpd.handle_request, daemon=True).start()
+    send(
+        Alert("ops", url=f"http://127.0.0.1:{httpd.server_port}/"),
+        {"event": "outage", "server": "a", "reason": "unreachable"},
+    )
+    httpd.server_close()
+    assert bodies[0]["server"] == "a" and "outage" in bodies[0]["text"]
+
+
+def test_backup_restores(tmp_path):
+    store = Store(str(tmp_path / "t.db"))
+    store.record(ProbeResult("a", "eu", 1.0, True), True, 0)
+    copy = str(tmp_path / "copy.db")
+    assert store.backup(copy) == 1
+    assert Store(copy).recent_ok("a", 5) == [True]

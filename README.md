@@ -48,6 +48,32 @@ Each endpoint in `/api/status` has a `reason`: `ok`, `unreachable`, `behind_tip`
 
 If there are 3 or more servers and none can be reached, the monitor assumes its own network is down and records nothing for that round.
 
+## Alerts
+
+Alerts are off unless you add one. Only add destinations that asked to receive them.
+
+```toml
+[[alerts]]
+name = "ops"
+url = "https://example.org/hook"   # webhook: receives JSON with event, server, reason, text
+targets = ["zec-rocks"]            # leave out for every server
+fail_after = 3                     # unhealthy probes in a row
+
+[[alerts]]
+name = "mail"
+type = "email"
+to = "ops@example.org"
+sender = "monitor@example.org"
+smtp_host = "smtp.example.org"     # STARTTLS; password comes from PHAROSWATCH_SMTP_PASSWORD
+username = "monitor@example.org"
+```
+
+A `recovered` message follows an outage, and node end-of-support warnings are sent once. A failed delivery is retried on the next round. The webhook URL is a secret, so keep the config file private.
+
+## Backup and restore
+
+`python -m zlwd_monitor --config config.toml --backup copy.sqlite3` copies the live database and checks the copy. To restore, stop the monitor, put the copy at `db_path` and start it again.
+
 ## Endpoints
 
 | Path | Returns |
@@ -55,6 +81,8 @@ If there are 3 or more servers and none can be reached, the monitor assumes its 
 | `/` | HTML status page |
 | `/api/status` | JSON: `summary`, `generated_at`, `max_lag_blocks`, `endpoints` |
 | `/api/history?name=X&hours=24` | JSON: every probe of one server in the window |
+| `/api/history.csv?name=X&hours=24` | The same history as CSV |
+| `/readyz` | `ready` if a server was probed recently, otherwise 503 |
 | `/metrics` | Prometheus metrics |
 | `/healthz` | `ok` |
 

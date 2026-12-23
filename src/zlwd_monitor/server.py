@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 import re
 import time
@@ -126,6 +128,23 @@ def build_history(config: Config, store: Store, query: str) -> dict | None:
     return {"name": name, "hours": hours, "probes": store.history(name, hours * 3600)}
 
 
+def is_ready(config: Config, store: Store, now: float | None = None) -> bool:
+    """True when some server has been probed within the last three intervals."""
+    now = now if now is not None else time.time()
+    latest = [store.latest(t.name) for t in config.targets]
+    limit = 3 * config.interval_seconds + config.timeout_seconds
+    return any(row and now - row["ts"] <= limit for row in latest)
+
+
+def history_csv(history: dict) -> str:
+    out = io.StringIO()
+    fields = ["ts", "ok", "reason", "lag", "block_height", "latency_ms"]
+    writer = csv.DictWriter(out, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(history["probes"])
+    return out.getvalue()
+
+
 def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{x * 100:.2f}%"
 
@@ -197,7 +216,18 @@ def make_handler(config: Config, store: Store):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             url = urlsplit(self.path)
-            if url.path == "/api/history":
+            if url.path == "/readyz":
+                if not is_ready(config, store):
+                    self.send_error(503, "no recent probe")
+                    return
+                body, ctype = b"ready", "text/plain"
+            elif url.path == "/api/history.csv":
+                history = build_history(config, store, url.query)
+                if history is None:
+                    self.send_error(404)
+                    return
+                body, ctype = history_csv(history).encode(), "text/csv; charset=utf-8"
+            elif url.path == "/api/history":
                 history = build_history(config, store, url.query)
                 if history is None:
                     self.send_error(404)

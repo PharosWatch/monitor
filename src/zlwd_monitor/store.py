@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS probes (
     reason TEXT
 );
 CREATE INDEX IF NOT EXISTS probes_target_ts ON probes(target, ts);
+CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -119,6 +120,34 @@ class Store:
         if not rows:
             return None
         return rows[len(rows) // 2]["latency_ms"]
+
+    def recent_ok(self, target: str, count: int) -> list[bool]:
+        """Health of the last `count` probes, newest first."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT ok FROM probes WHERE target=? ORDER BY ts DESC LIMIT ?", (target, count)
+            ).fetchall()
+        return [bool(row["ok"]) for row in rows]
+
+    def alert_value(self, key: str) -> str | None:
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT value FROM alerts_sent WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_alert_value(self, key: str, value: str | None) -> None:
+        with self._lock, closing(self._connect()) as db, db:
+            if value is None:
+                db.execute("DELETE FROM alerts_sent WHERE key=?", (key,))
+            else:
+                db.execute("INSERT OR REPLACE INTO alerts_sent (key, value) VALUES (?,?)", (key, value))
+
+    def backup(self, destination: str) -> int:
+        """Copy the live database, check the copy and return how many probes it holds."""
+        with closing(self._connect()) as src, closing(sqlite3.connect(destination)) as dst:
+            src.backup(dst)
+            if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise RuntimeError("backup failed the integrity check")
+            return dst.execute("SELECT COUNT(*) FROM probes").fetchone()[0]
 
     def prune(self, older_than_seconds: float) -> None:
         with self._lock, closing(self._connect()) as db, db:
