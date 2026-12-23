@@ -244,3 +244,19 @@ def test_history(servers, tmp_path):
     assert build_history(cfg, store, "name=nobody") is None
     assert build_history(cfg, store, "name=good&hours=abc") is None
     assert build_history(cfg, store, "name=good&hours=nan") is None
+
+
+@pytest.mark.parametrize(
+    ("blocks", "reason"),
+    [("error", "blocks_unavailable"), ("truncated", "blocks_inconsistent"), ("unlinked", "blocks_inconsistent")],
+)
+def test_server_at_tip_that_cannot_serve_blocks_is_unhealthy(servers, blocks, reason):
+    r = probe(Target("a", servers(1000, blocks=blocks), "eu", False), timeout=3)
+    ((r, ok, lag),) = evaluate([r], 3)
+    assert r.reachable and lag == 0 and not ok
+    assert reason_code(r, ok, lag) == reason
+
+
+def test_block_check_can_be_turned_off(servers):
+    r = probe(Target("a", servers(1000, blocks="error"), "eu", False), timeout=3, blocks=False)
+    assert r.block_fault is None

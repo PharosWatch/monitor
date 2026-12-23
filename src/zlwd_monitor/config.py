@@ -38,6 +38,7 @@ class Config:
     node_support: list[NodeSupport] = field(default_factory=list)
     node_warning_blocks: int = 200_000  # warn this many blocks before support ends
     block_time_seconds: int = 25
+    check_blocks: bool = True  # also fetch two recent blocks on every probe
 
 
 def load_config(path: str | Path) -> Config:

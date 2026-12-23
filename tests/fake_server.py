@@ -4,12 +4,16 @@ from concurrent import futures
 
 import grpc
 
-from zlwd_monitor import service_pb2, service_pb2_grpc
+from zlwd_monitor import compact_formats_pb2, service_pb2, service_pb2_grpc
+
+
+def _hash(height: int) -> bytes:
+    return height.to_bytes(32, "big")
 
 
 class FakeStreamer(service_pb2_grpc.CompactTxStreamerServicer):
-    def __init__(self, height: int, chain: str = "main", fail: bool = False):
-        self.height, self.chain, self.fail = height, chain, fail
+    def __init__(self, height: int, chain: str = "main", fail: bool = False, blocks: str = "ok"):
+        self.height, self.chain, self.fail, self.blocks = height, chain, fail, blocks
 
     def GetLightdInfo(self, request, context):
         if self.fail:
@@ -28,6 +32,15 @@ class FakeStreamer(service_pb2_grpc.CompactTxStreamerServicer):
 
     def GetLatestBlock(self, request, context):
         return service_pb2.BlockID(height=self.height)
+
+    def GetBlockRange(self, request, context):
+        if self.blocks == "error":
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "unknown transaction format")
+        for h in range(request.start.height, request.end.height + 1):
+            prev = 0 if self.blocks == "unlinked" else h - 1
+            yield compact_formats_pb2.CompactBlock(height=h, hash=_hash(h), prevHash=_hash(prev))
+            if self.blocks == "truncated":
+                return
 
 
 def start(height: int, **kw):

@@ -4,7 +4,7 @@
 
 Probes Zcash light-wallet servers over gRPC on a schedule and reports which are healthy. Part of [PharosWatch](https://github.com/PharosWatch).
 
-It only calls `GetLightdInfo` and `GetLatestBlock`.
+It calls `GetLightdInfo`, `GetLatestBlock` and, for two recent blocks, `GetBlockRange`, so a server that reports the tip but cannot serve blocks is marked unhealthy. Set `check_blocks = false` to turn that off.
 
 ## What it reports
 
@@ -44,7 +44,7 @@ Use an interval of 60 seconds or more for servers you do not run, and remove any
 
 ## Reason codes
 
-Each endpoint in `/api/status` has a `reason`: `ok`, `unreachable`, `behind_tip`, `height_implausible` or `no_height`.
+Each endpoint in `/api/status` has a `reason`: `ok`, `unreachable`, `behind_tip`, `height_implausible`, `no_height`, `blocks_unavailable` or `blocks_inconsistent`.
 
 If there are 3 or more servers and none can be reached, the monitor assumes its own network is down and records nothing for that round.
 

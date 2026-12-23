@@ -8,6 +8,7 @@
 - 8 tests against a fake lightwalletd server. **Not yet run against a real server; deploy files not yet run end to end.**
 
 ## Unreleased
+- Add: each probe fetches two recent blocks; new reasons `blocks_unavailable` and `blocks_inconsistent`.
 - Fix: lag is now computed per chain; a testnet server no longer makes mainnet servers look behind.
 - Add: node version (`zcashdSubversion`) and old-consensus-branch flag in status, API and page.
 - Add: `monitor/config.public.toml` (18 public endpoints) and `docs/FINDINGS.md` from the first live probe.

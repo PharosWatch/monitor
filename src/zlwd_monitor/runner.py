@@ -41,7 +41,8 @@ def evaluate(
             out.append((r, False, None))
             continue
         lag = ref - r.block_height
-        out.append((r, -max_ahead_blocks <= lag <= max_lag_blocks, lag))
+        ok = -max_ahead_blocks <= lag <= max_lag_blocks and r.block_fault is None
+        out.append((r, ok, lag))
     return out
 
 
@@ -53,7 +54,7 @@ def reason_code(r: ProbeResult, ok: bool, lag: int | None) -> str:
         return "no_height"
     if ok:
         return "ok"
-    return "behind_tip" if lag > 0 else "height_implausible"
+    return r.block_fault or ("behind_tip" if lag > 0 else "height_implausible")
 
 
 def monitor_looks_offline(results: list[ProbeResult]) -> bool:
@@ -63,7 +64,7 @@ def monitor_looks_offline(results: list[ProbeResult]) -> bool:
 
 def run_round(config: Config, store: Store) -> list[tuple[ProbeResult, bool, int | None]]:
     with ThreadPoolExecutor(max_workers=min(16, len(config.targets))) as pool:
-        results = list(pool.map(lambda t: probe(t, config.timeout_seconds), config.targets))
+        results = list(pool.map(lambda t: probe(t, config.timeout_seconds, config.check_blocks), config.targets))
     evaluated = evaluate(results, config.max_lag_blocks, config.max_ahead_blocks)
     if monitor_looks_offline(results):
         print("no endpoint reachable: round not recorded", file=sys.stderr, flush=True)

@@ -1,5 +1,5 @@
 # Public endpoints seen on https://hosh.zec.rocks on 2026-12-18 (clearnet only; .onion skipped).
-# Region "unknown" means we did not verify it. Probes are read-only (GetLightdInfo, GetLatestBlock).
+# Region "unknown" means we did not verify it. Probes are read-only (GetLightdInfo, GetLatestBlock, GetBlockRange for two blocks).
 # Be gentle: keep interval_seconds >= 60 against third-party servers and stop on request.
 interval_seconds = 60
 timeout_seconds = 8

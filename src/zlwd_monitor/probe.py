@@ -28,10 +28,32 @@ class ProbeResult:
     protocol_version: str | None = None
     node_subversion: str | None = None
     error: str | None = None
+    block_fault: str | None = None  # "blocks_unavailable" or "blocks_inconsistent"
 
 
-def probe(target: Target, timeout: float = 5.0) -> ProbeResult:
-    """Call GetLightdInfo then GetLatestBlock; never raises."""
+BLOCK_DEPTH = 10  # blocks behind the tip, to stay clear of reorgs
+
+
+def check_blocks(stub, tip: int, timeout: float) -> tuple[str | None, str | None]:
+    """Fetch two recent blocks, as a syncing wallet would. Returns (fault code, detail)."""
+    end = tip - BLOCK_DEPTH
+    if end < 2:
+        return None, None
+    request = service_pb2.BlockRange(start=service_pb2.BlockID(height=end - 1), end=service_pb2.BlockID(height=end))
+    try:
+        blocks = list(stub.GetBlockRange(request, timeout=timeout))
+    except grpc.RpcError as exc:
+        return "blocks_unavailable", f"GetBlockRange: {exc.code().name}: {exc.details()}"
+    heights = [int(b.height) for b in blocks]
+    if heights != [end - 1, end]:
+        return "blocks_inconsistent", f"asked for heights {end - 1}..{end}, got {heights}"
+    if blocks[1].prevHash != blocks[0].hash:
+        return "blocks_inconsistent", f"block {end} does not link to block {end - 1}"
+    return None, None
+
+
+def probe(target: Target, timeout: float = 5.0, blocks: bool = True) -> ProbeResult:
+    """Call GetLightdInfo and GetLatestBlock, then fetch recent blocks; never raises."""
     result = ProbeResult(target=target.name, region=target.region, ts=time.time(), reachable=False)
     if target.tls:
         channel = grpc.secure_channel(target.address, grpc.ssl_channel_credentials())
@@ -53,6 +75,10 @@ def probe(target: Target, timeout: float = 5.0) -> ProbeResult:
         result.upgrade_height = int(info.upgradeHeight) or None
         result.protocol_version = info.lightwalletProtocolVersion or None
         result.node_subversion = info.zcashdSubversion or None
+        if blocks:  # not counted in latency_ms
+            result.block_fault, detail = check_blocks(stub, result.block_height, timeout)
+            if detail:
+                result.error = detail[:300]
     except grpc.RpcError as exc:
         result.error = f"{exc.code().name}: {exc.details()}"[:300]
     except Exception as exc:  # defensive: a probe must never crash the loop
