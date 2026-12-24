@@ -46,6 +46,18 @@ Use an interval of 60 seconds or more for servers you do not run, and remove any
 
 Each endpoint in `/api/status` has a `reason`: `ok`, `unreachable`, `behind_tip`, `height_implausible`, `no_height`, `blocks_unavailable` or `blocks_inconsistent`.
 
+| Reason | What it means | What to check |
+|---|---|---|
+| `ok` | Passed every test in the last probe | Nothing |
+| `unreachable` | `GetLightdInfo` or `GetLatestBlock` failed or timed out | The service, TLS certificate, port and firewall; `error` has the gRPC message |
+| `behind_tip` | More than `max_lag_blocks` behind the other servers on its chain | Whether the node is still syncing or stuck, and its software version |
+| `height_implausible` | Far above the median height, so it is ignored as a reference | The network the server is on and what its node reports |
+| `no_height` | Answered without a block height | The lightwalletd or indexer logs |
+| `blocks_unavailable` | Reports a tip but `GetBlockRange` fails | The indexer logs for parse errors; it may be too old for the current network upgrade |
+| `blocks_inconsistent` | Returned the wrong heights, or blocks that do not link | The block cache; rebuilding it may help |
+
+To look deeper, run [lwd-conformance](https://github.com/PharosWatch/conformance) against the same address.
+
 If there are 3 or more servers and none can be reached, the monitor assumes its own network is down and records nothing for that round.
 
 ## Alerts
@@ -92,7 +104,7 @@ A `recovered` message follows an outage, and node end-of-support warnings are se
 
 ## Limits
 
-One monitor sees the network from one place. The API has no history endpoint yet.
+One monitor sees the network from one place, and latency includes connection setup. The block check reads two recent blocks, so a server that fails only on older blocks passes here; `lwd-conformance` samples older heights.
 
 ## License
 
