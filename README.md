@@ -80,7 +80,13 @@ smtp_host = "smtp.example.org"     # STARTTLS; password comes from PHAROSWATCH_S
 username = "monitor@example.org"
 ```
 
-A `recovered` message follows an outage, and node end-of-support warnings are sent once. A failed delivery is retried on the next round. The webhook URL is a secret, so keep the config file private.
+A `recovered` message follows an outage, and node end-of-support warnings are sent once. A server on an older consensus branch than most on its chain sends `old_branch`, then `branch_current` when it catches up. A failed delivery is retried on the next round. The webhook URL is a secret, so keep the config file private.
+
+To check that an alert arrives, send a test message. Nothing is recorded:
+
+```sh
+.venv/bin/python -m zlwd_monitor --config config.toml --test-alert ops
+```
 
 ## Backup and restore
 

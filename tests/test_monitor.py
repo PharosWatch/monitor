@@ -358,3 +358,34 @@ def test_backup_restores(tmp_path):
     copy = str(tmp_path / "copy.db")
     assert store.backup(copy) == 1
     assert Store(copy).recent_ok("a", 5) == [True]
+
+
+def _endpoint(branch, mismatch):
+    return {"name": "a", "reason": "ok", "consensus_branch": branch, "branch_mismatch": mismatch}
+
+
+def test_old_branch_alert_raises_and_clears(tmp_path):
+    from zlwd_monitor.alerts import dispatch
+
+    cfg = Config(targets=[Target("a", "a:1")], alerts=[Alert("ops", url="http://example.invalid")])
+    store = Store(str(tmp_path / "b.sqlite3"))
+
+    def events(endpoint):
+        return [e["event"] for e in dispatch(cfg, store, [endpoint], deliver=lambda *_: None)]
+
+    assert events(_endpoint("old", True)) == ["old_branch"]
+    assert events(_endpoint("old", True)) == []
+    assert events(_endpoint(None, False)) == []  # unreachable: not proof it caught up
+    assert events(_endpoint("new", False)) == ["branch_current"]
+    assert events(_endpoint("new", False)) == []
+
+
+def test_send_test_alert():
+    from zlwd_monitor.alerts import send_test
+
+    cfg = Config(targets=[Target("a", "a:1")], alerts=[Alert("ops", url="http://example.invalid")])
+    seen = []
+    send_test(cfg, "ops", deliver=lambda alert, event: seen.append((alert.name, event["event"])))
+    assert seen == [("ops", "test")]
+    with pytest.raises(ValueError, match="no alert named"):
+        send_test(cfg, "other", deliver=lambda *_: None)

@@ -7,7 +7,7 @@ import json
 import threading
 import time
 
-from .alerts import dispatch
+from .alerts import dispatch, send_test
 from .config import load_config
 from .runner import reason_code, run_round
 from .server import build_status, serve
@@ -19,12 +19,24 @@ def main() -> None:
     ap.add_argument("--config", required=True)
     ap.add_argument("--once", action="store_true", help="run one round, print JSON, exit")
     ap.add_argument("--backup", metavar="FILE", help="copy the database to FILE, check it, exit")
+    ap.add_argument("--test-alert", metavar="NAME", help="send a test message to one alert, exit")
     args = ap.parse_args()
 
     try:
         config = load_config(args.config)
     except ValueError as exc:
         ap.error(str(exc))
+
+    if args.test_alert:
+        try:
+            send_test(config, args.test_alert)
+        except ValueError as exc:
+            ap.error(str(exc))
+        except Exception as exc:  # never print the URL: webhook URLs are secrets
+            raise SystemExit(f"test alert failed: {type(exc).__name__}") from None
+        print(f"test alert sent to {args.test_alert}")
+        return
+
     store = Store(config.db_path)
 
     if args.backup:
