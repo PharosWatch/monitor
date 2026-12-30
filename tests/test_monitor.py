@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import urllib.request
 
 import pytest
@@ -389,3 +390,18 @@ def test_send_test_alert():
     assert seen == [("ops", "test")]
     with pytest.raises(ValueError, match="no alert named"):
         send_test(cfg, "other", deliver=lambda *_: None)
+
+
+def test_report_shows_gaps_and_outages(tmp_path):
+    from zlwd_monitor.report import build_report
+
+    cfg = Config(targets=[Target("a", "a:1"), Target("silent", "b:1")], interval_seconds=60)
+    store = Store(str(tmp_path / "r.sqlite3"))
+    now = time.time()
+    for age, ok in ((600, True), (540, False), (480, False), (60, True)):  # nothing for 7 minutes
+        store.record(ProbeResult("a", "eu", now - age, True), ok, 0)
+    servers = build_report(cfg, store, now)["servers"]
+    assert servers["silent"] is None
+    a = servers["a"]
+    assert a["probes"] == 4 and a["longest_unhealthy_probes"] == 2 and a["largest_gap_seconds"] == 420
+    assert a["coverage"] == 0.4 and a["healthy"] == 0.5

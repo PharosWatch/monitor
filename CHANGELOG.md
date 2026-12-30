@@ -8,6 +8,7 @@
 - 8 tests against a fake lightwalletd server. **Not yet run against a real server; deploy files not yet run end to end.**
 
 ## Unreleased
+- Add: `--report` (coverage, gaps, outages per server) and a systemd unit.
 - Add: `old_branch` and `branch_current` alerts; `--test-alert NAME` for operators to confirm delivery.
 - Add: each probe fetches two recent blocks; new reasons `blocks_unavailable` and `blocks_inconsistent`.
 - Add: opt-in webhook and email alerts (outage, recovered, node end of support).

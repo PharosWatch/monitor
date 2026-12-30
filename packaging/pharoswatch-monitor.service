@@ -1,0 +1,25 @@
+# Run the monitor on a Linux host with systemd. NOT yet run on a real host.
+#   sudo useradd --system --home /var/lib/pharoswatch pharoswatch
+#   sudo python3 -m venv /opt/pharoswatch && sudo /opt/pharoswatch/bin/pip install /path/to/monitor
+#   sudo install -D -m 640 -g pharoswatch config.public.toml /etc/pharoswatch/config.toml
+#   (set db_path = "/var/lib/pharoswatch/monitor.sqlite3" in that file)
+#   sudo cp pharoswatch-monitor.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now pharoswatch-monitor
+[Unit]
+Description=PharosWatch monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pharoswatch
+ExecStart=/opt/pharoswatch/bin/zlwd-monitor --config /etc/pharoswatch/config.toml
+StateDirectory=pharoswatch
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

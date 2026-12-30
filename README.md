@@ -92,6 +92,14 @@ To check that an alert arrives, send a test message. Nothing is recorded:
 
 `python -m zlwd_monitor --config config.toml --backup copy.sqlite3` copies the live database and checks the copy. To restore, stop the monitor, put the copy at `db_path` and start it again.
 
+## Coverage report
+
+`python -m zlwd_monitor --config config.toml --report` prints, for each server, the first and latest probe, days covered, the share of expected rounds recorded, the largest gap and the longest unhealthy run. It covers `retention_days`.
+
+## Running on a host
+
+[packaging/pharoswatch-monitor.service](packaging/pharoswatch-monitor.service) runs the monitor under systemd; the steps are at the top of the file.
+
 ## Endpoints
 
 | Path | Returns |
