@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import threading
 import time
 
 from .alerts import dispatch, send_test
 from .config import load_config
+from .drill import run_drill
 from .report import build_report
 from .runner import reason_code, run_round
 from .server import build_status, serve
@@ -21,6 +23,9 @@ def main() -> None:
     ap.add_argument("--once", action="store_true", help="run one round, print JSON, exit")
     ap.add_argument("--backup", metavar="FILE", help="copy the database to FILE, check it, exit")
     ap.add_argument("--test-alert", metavar="NAME", help="send a test message to one alert, exit")
+    ap.add_argument(
+        "--restore-drill", metavar="FILE", help="back up to FILE, restore it, verify, print the record, exit"
+    )
     ap.add_argument("--report", action="store_true", help="print coverage and outage figures as JSON, exit")
     args = ap.parse_args()
 
@@ -47,6 +52,14 @@ def main() -> None:
 
     if args.report:
         print(json.dumps(build_report(config, store), indent=2))
+        return
+
+    if args.restore_drill:
+        try:
+            record = run_drill(config, store, args.restore_drill)
+        except (RuntimeError, OSError, sqlite3.Error) as exc:
+            raise SystemExit(f"restore drill failed: {exc}") from None
+        print(json.dumps(record, indent=2))
         return
 
     if args.once:

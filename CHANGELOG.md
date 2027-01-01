@@ -8,8 +8,11 @@
 - 8 tests against a fake lightwalletd server. **Not yet run against a real server; deploy files not yet run end to end.**
 
 ## Unreleased
-- Add: `--report` (coverage, gaps, outages per server) and a systemd unit.
+- Fix: `estimatedHeight` runs a few blocks ahead of the tip and was used as the reference, which could mark every healthy server as behind; it now has its own allowance, `estimate_slack_blocks`.
+- Change: the status page, `/api/status` and `/metrics` are rebuilt at most once every 10 seconds.
+- Add: `--report` (coverage, gaps, outages per server), `scripts/loadtest.py`, a systemd unit.
 - Add: `old_branch` and `branch_current` alerts; `--test-alert NAME` for operators to confirm delivery.
+- Add: `--restore-drill FILE` backs up, restores, verifies every row and prints a dated record.
 - Add: each probe fetches two recent blocks; new reasons `blocks_unavailable` and `blocks_inconsistent`.
 - Add: opt-in webhook and email alerts (outage, recovered, node end of support).
 - Add: `--backup` copy with integrity check; `/readyz`; CSV history; readable config errors.

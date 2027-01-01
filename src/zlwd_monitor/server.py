@@ -7,6 +7,7 @@ import html
 import io
 import json
 import re
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -16,6 +17,7 @@ from .store import Store
 
 DAY = 86400.0
 WINDOWS = {"24h": DAY, "7d": 7 * DAY, "30d": 30 * DAY}
+CACHE_SECONDS = 10.0
 
 
 def _flag_branch_mismatch(endpoints: list[dict]) -> None:
@@ -212,7 +214,26 @@ def render_metrics(status: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def cached_status(config: Config, store: Store, ttl: float = CACHE_SECONDS):
+    """`build_status`, rebuilt at most once per `ttl` seconds however many requests arrive."""
+    lock = threading.Lock()
+    built_at = float("-inf")
+    status: dict = {}
+
+    def get() -> dict:
+        nonlocal built_at, status
+        with lock:
+            if time.monotonic() - built_at >= ttl:
+                status = build_status(config, store)
+                built_at = time.monotonic()
+            return status
+
+    return get
+
+
 def make_handler(config: Config, store: Store):
+    current = cached_status(config, store)
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             url = urlsplit(self.path)
@@ -234,15 +255,15 @@ def make_handler(config: Config, store: Store):
                     return
                 body, ctype = json.dumps(history).encode(), "application/json"
             elif self.path == "/api/status":
-                body, ctype = json.dumps(build_status(config, store)).encode(), "application/json"
+                body, ctype = json.dumps(current()).encode(), "application/json"
             elif self.path in ("/", "/status"):
                 body, ctype = (
-                    render_html(build_status(config, store)).encode(),
+                    render_html(current()).encode(),
                     "text/html; charset=utf-8",
                 )
             elif self.path == "/metrics":
                 body, ctype = (
-                    render_metrics(build_status(config, store)).encode(),
+                    render_metrics(current()).encode(),
                     "text/plain; version=0.0.4",
                 )
             elif self.path == "/healthz":

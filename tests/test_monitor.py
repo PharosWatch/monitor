@@ -6,6 +6,7 @@ import urllib.request
 import pytest
 
 from tests import fake_server
+from zlwd_monitor import server as server_module
 from zlwd_monitor.config import Alert, Config, Target, load_config
 from zlwd_monitor.probe import ProbeResult, probe
 from zlwd_monitor.runner import evaluate, reason_code, run_round
@@ -392,6 +393,20 @@ def test_send_test_alert():
         send_test(cfg, "other", deliver=lambda *_: None)
 
 
+def test_restore_drill(servers, tmp_path):
+    from zlwd_monitor.drill import run_drill
+
+    cfg = Config(targets=[Target("a", servers(1000), "eu", False)], db_path=str(tmp_path / "live.sqlite3"))
+    store = Store(cfg.db_path)
+    with pytest.raises(RuntimeError, match="no probes"):
+        run_drill(cfg, store, str(tmp_path / "empty.sqlite3"))
+    run_round(cfg, store)
+    record = run_drill(cfg, store, str(tmp_path / "copy.sqlite3"))
+    assert record["result"] == "pass" and record["probes"] == 1 and record["servers_with_data"] == 1
+    with pytest.raises(RuntimeError, match="already exists"):
+        run_drill(cfg, store, str(tmp_path / "copy.sqlite3"))
+
+
 def test_report_shows_gaps_and_outages(tmp_path):
     from zlwd_monitor.report import build_report
 
@@ -405,3 +420,22 @@ def test_report_shows_gaps_and_outages(tmp_path):
     a = servers["a"]
     assert a["probes"] == 4 and a["longest_unhealthy_probes"] == 2 and a["largest_gap_seconds"] == 420
     assert a["coverage"] == 0.4 and a["healthy"] == 0.5
+
+
+def test_estimated_height_slightly_ahead_is_not_lag():
+    results = [ProbeResult(n, "r", 0.0, True, chain="main", block_height=1000, estimated_height=1005) for n in "abc"]
+    assert [(ok, lag) for _, ok, lag in evaluate(results, 3)] == [(True, 0)] * 3
+
+
+def test_all_servers_stuck_is_still_caught_by_the_estimate():
+    results = [ProbeResult(n, "r", 0.0, True, chain="main", block_height=1000, estimated_height=1100) for n in "abc"]
+    assert [(ok, lag) for _, ok, lag in evaluate(results, 3)] == [(False, 76)] * 3
+
+
+def test_status_is_cached_between_requests(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server_module, "build_status", lambda config, store: calls.append(1) or {"n": len(calls)})
+    get = server_module.cached_status(None, None, ttl=60)
+    assert (get(), get()) == ({"n": 1}, {"n": 1})
+    fresh = server_module.cached_status(None, None, ttl=0)
+    assert fresh() != fresh()

@@ -116,8 +116,13 @@ address = "testnet.zec.rocks:443"
 region = "global"
 tls = true
 
-# End-of-support dates. Source: Zebra release notes as noted in earlier research; verify before relying on them.
+# End-of-support dates. Zebra 8.0.0 and 8.0.1: last supported block 3,777,123, per their release notes (checked 2027-01-01).
 [[node_support]]
 name = "Zebra"
 version = "8.0.0"
+ends_after_height = 3777123
+
+[[node_support]]
+name = "Zebra"
+version = "8.0.1"
 ends_after_height = 3777123

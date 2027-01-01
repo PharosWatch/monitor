@@ -33,6 +33,7 @@ Copy `config.example.toml` and list your servers.
 | `interval_seconds` | 30 | Time between rounds |
 | `timeout_seconds` | 5 | Limit per call |
 | `max_lag_blocks` | 3 | Further behind than this counts as unhealthy |
+| `estimate_slack_blocks` | 24 | How far a server's `estimatedHeight` may run ahead before it counts towards the tip |
 | `max_ahead_blocks` | 10000 | With 3 or more servers, a height this far above the median is ignored |
 | `retention_days` | 35 | History kept |
 | `db_path` | `monitor.sqlite3` | SQLite file |
@@ -92,6 +93,8 @@ To check that an alert arrives, send a test message. Nothing is recorded:
 
 `python -m zlwd_monitor --config config.toml --backup copy.sqlite3` copies the live database and checks the copy. To restore, stop the monitor, put the copy at `db_path` and start it again.
 
+`--restore-drill copy.sqlite3` rehearses this without stopping anything: it backs up, opens the copy as the monitor would, compares every row with the live database, checks that status and history can be built from it, and prints a dated JSON record. `FILE` must not exist.
+
 ## Coverage report
 
 `python -m zlwd_monitor --config config.toml --report` prints, for each server, the first and latest probe, days covered, the share of expected rounds recorded, the largest gap and the longest unhealthy run. It covers `retention_days`.
@@ -99,6 +102,10 @@ To check that an alert arrives, send a test message. Nothing is recorded:
 ## Running on a host
 
 [packaging/pharoswatch-monitor.service](packaging/pharoswatch-monitor.service) runs the monitor under systemd; the steps are at the top of the file.
+
+## Load test
+
+`.venv/bin/python scripts/loadtest.py` fills a temporary database with 14 days of made-up probes for 18 servers and times the endpoints on 127.0.0.1.
 
 ## Endpoints
 

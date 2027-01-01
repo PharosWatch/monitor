@@ -12,12 +12,17 @@ from .store import Store
 
 
 def evaluate(
-    results: list[ProbeResult], max_lag_blocks: int, max_ahead_blocks: int = 10_000
+    results: list[ProbeResult],
+    max_lag_blocks: int,
+    max_ahead_blocks: int = 10_000,
+    estimate_slack_blocks: int = 24,
 ) -> list[tuple[ProbeResult, bool, int | None]]:
     """An endpoint is ok if reachable and close to the reference height of its own chain.
 
-    The reference is the highest block height (or estimatedHeight) reported by a reachable
-    endpoint on the same chain, so mainnet and testnet servers are never compared. With three
+    The reference is the highest block height reported by a reachable endpoint on the same
+    chain, so mainnet and testnet servers are never compared. estimatedHeight is a clock-based
+    guess that runs a few blocks ahead of the real tip, so it only counts once it is more than
+    estimate_slack_blocks ahead; that still catches every server being stuck at once. With three
     or more endpoints, a claim more than max_ahead_blocks above the median is left out, so one
     server reporting a nonsense height cannot make all the others look behind.
     """
@@ -25,7 +30,8 @@ def evaluate(
     for r in results:
         if not r.reachable:
             continue
-        heights = [h for h in (r.block_height, r.estimated_height) if h]
+        estimate = r.estimated_height - estimate_slack_blocks if r.estimated_height else None
+        heights = [h for h in (r.block_height, estimate) if h]
         if heights:
             claims.setdefault(r.chain, []).append(max(heights))
     reference: dict[str | None, int] = {}
@@ -65,7 +71,9 @@ def monitor_looks_offline(results: list[ProbeResult]) -> bool:
 def run_round(config: Config, store: Store) -> list[tuple[ProbeResult, bool, int | None]]:
     with ThreadPoolExecutor(max_workers=min(16, len(config.targets))) as pool:
         results = list(pool.map(lambda t: probe(t, config.timeout_seconds, config.check_blocks), config.targets))
-    evaluated = evaluate(results, config.max_lag_blocks, config.max_ahead_blocks)
+    evaluated = evaluate(
+        results, config.max_lag_blocks, config.max_ahead_blocks, config.estimate_slack_blocks
+    )
     if monitor_looks_offline(results):
         print("no endpoint reachable: round not recorded", file=sys.stderr, flush=True)
         return evaluated

@@ -48,6 +48,7 @@ class Config:
     timeout_seconds: float = 5.0
     max_lag_blocks: int = 3
     max_ahead_blocks: int = 10_000
+    estimate_slack_blocks: int = 24
     db_path: str = "monitor.sqlite3"
     listen_host: str = "127.0.0.1"
     listen_port: int = 8080
