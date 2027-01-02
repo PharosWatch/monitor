@@ -8,6 +8,7 @@
 - 8 tests against a fake lightwalletd server. **Not yet run against a real server; deploy files not yet run end to end.**
 
 ## Unreleased
+- Add: `rpc.fastz.cash:443` and `testnet.fastz.cash:443` in `config.public.toml`, at the operator's request.
 - Fix: `estimatedHeight` runs a few blocks ahead of the tip and was used as the reference, which could mark every healthy server as behind; it now has its own allowance, `estimate_slack_blocks`.
 - Change: the status page, `/api/status` and `/metrics` are rebuilt at most once every 10 seconds.
 - Add: `--report` (coverage, gaps, outages per server), `scripts/loadtest.py`, a systemd unit.

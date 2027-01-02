@@ -110,9 +110,22 @@ address = "lwd.z0n.jp:443"
 region = "asia-pacific"
 tls = true
 
+# fastz.cash was added at its operator's request (Zcash Labs). It was not on hosh when this list was made.
+[[targets]]
+name = "fastz"
+address = "rpc.fastz.cash:443"
+region = "global"
+tls = true
+
 [[targets]]
 name = "testnet-zec-rocks"
 address = "testnet.zec.rocks:443"
+region = "global"
+tls = true
+
+[[targets]]
+name = "testnet-fastz"
+address = "testnet.fastz.cash:443"
 region = "global"
 tls = true
 
